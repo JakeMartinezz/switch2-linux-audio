@@ -98,6 +98,20 @@ avrcp.c:target_init() version 0x0106
 The console's volume buttons now work. `MediaTransport1.Volume` follows them (0-127), and
 PipeWire applies the volume to the stream.
 
+### Keep BlueZ from throwing the record away
+
+This works until the PC initiates a connection (`bluetoothctl connect`). With the default
+`RefreshDiscovery = true`, BlueZ then starts a "passive SDP discovery". That browse again
+finds only the PnP record and **replaces the device's in-memory record list** with its
+result (`search_cb()` in `src/device.c`), so the injected record is gone:
+
+```
+19:28  avrcp.c:target_init() version 0x0106    <- console connected
+19:54  avrcp.c:target_init() version 0x0000    <- after a PC-initiated reconnect
+```
+
+Set `RefreshDiscovery = false` in `[General]` of `main.conf`.
+
 `switch-bond` writes the record automatically. The record is not specific to one
 console (it contains no address), but it was captured on a single unit and firmware.
 

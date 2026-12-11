@@ -4,3 +4,7 @@
 # The Switch 2 only lists audio devices in its Bluetooth Audio menu.
 # Major class Audio/Video (0x04), minor class headset (0x04).
 Class = 0x000404
+
+# Do not re-run the SDP browse on every PC-initiated connection: it only finds the
+# console's PnP record and drops the injected AVRCP record from memory.
+RefreshDiscovery = false

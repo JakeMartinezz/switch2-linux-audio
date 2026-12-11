@@ -16,6 +16,7 @@ wpctl status
 | Works once, never reconnects; `Bonded: no` | "No Bonding" pairing, key not stored | [2](02-bonding.md) |
 | `switch-bond` says no key captured | pairing never completed with a live connection | [2.3](02-bonding.md#23-fix-capture-the-key-and-store-it-ourselves) |
 | Volume buttons on the console make audio quieter / volume collapses | `SetAbsoluteVolume not supported`: AVRCP record not cached | [3](03-avrcp-volume.md) |
+| Volume works, then breaks after `switch-audio` reconnects | `RefreshDiscovery` re-browse dropped the AVRCP record | [3.4](03-avrcp-volume.md#keep-bluez-from-throwing-the-record-away) |
 | `switch-vol` does nothing | not connected yet, or no audio transport (play some sound) | [3.5](03-avrcp-volume.md#35-controlling-the-consoles-volume-from-the-pc) |
 | `switch-audio` cannot wake the console | wrong or outdated `/etc/switch2-bt.conf`, or the console is fully powered off | [4](04-wake-from-sleep.md) |
 | Bluetooth adapter `PowerState: off-blocked` | rfkill soft block | `rfkill unblock bluetooth` |

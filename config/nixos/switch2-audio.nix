@@ -27,6 +27,10 @@ in
       powerOnBoot = true;
       # The Switch 2 only lists audio devices: Audio/Video major class, headset minor class.
       settings.General.Class = "0x000404";
+      # Otherwise every PC-initiated connection re-runs the SDP browse, which only finds
+      # the console's PnP record and drops the injected AVRCP record from memory
+      # (absolute volume gets rejected again). See docs/03-avrcp-volume.md.
+      settings.General.RefreshDiscovery = false;
     };
 
     services.pulseaudio.enable = false;
@@ -36,9 +40,16 @@ in
       # The console drops the link right after AVDTP Discover when the PC exposes many
       # stream endpoints. Only offer an SBC sink.
       # Side effect: the PC can no longer send audio to Bluetooth headphones/speakers.
-      wireplumber.extraConfig."90-switch2"."monitor.bluez.properties" = {
-        "bluez5.roles" = [ "a2dp_sink" ];
-        "bluez5.codecs" = [ "sbc" ];
+      wireplumber.extraConfig."90-switch2" = {
+        "monitor.bluez.properties" = {
+          "bluez5.roles" = [ "a2dp_sink" ];
+          "bluez5.codecs" = [ "sbc" ];
+        };
+        # Low latency only while the console is streaming: quantum 128 (2.7 ms per cycle).
+        "monitor.bluez.rules" = [{
+          matches = [{ "node.name" = "~bluez_input.*"; }];
+          actions.update-props."node.force-quantum" = 128;
+        }];
       };
     };
 
