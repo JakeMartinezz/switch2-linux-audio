@@ -70,8 +70,9 @@ sudoedit /etc/switch2-bt.conf     # paste the three printed lines
 
 ## Limitations
 
-- **Codec:** SBC only. Expect around 150-250 ms of latency (estimated, not measured),
-  which is fine for most games but not for rhythm or fighting games.
+- **Codec:** SBC only. Expect roughly 160-300 ms end to end, most of it on the console
+  side ([breakdown](docs/01-a2dp-sink.md#15-latency)). Fine for most games, noticeable
+  in rhythm and fighting games.
 - **No Bluetooth output on the PC:** with only `a2dp_sink` enabled, the PC cannot send
   audio to Bluetooth headphones or speakers.
 - **Controllers:** while Bluetooth audio is active, the console limits how many controllers

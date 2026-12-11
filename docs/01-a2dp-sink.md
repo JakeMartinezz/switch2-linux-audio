@@ -72,7 +72,24 @@ controllers are not affected.
 
 - Codec: SBC, 48 kHz stereo.
 - PipeWire node: `bluez_input.<addr>`, a playback stream like any application.
-- Latency: in line with SBC, roughly 150-250 ms end to end (estimated, not measured).
-  Fine for casual play, noticeable in rhythm and fighting games.
+- Latency: see [1.5](#15-latency).
 - While Bluetooth audio is active, the console limits how many controllers can be
   connected at the same time.
+
+## 1.5 Latency
+
+Estimated per stage, not measured end to end:
+
+| Stage | Estimate |
+|---|---|
+| Console: SBC encoding and send buffer | ~100-200 ms (dominant, out of our control) |
+| Radio and PipeWire receive/decode buffer | ~20-60 ms |
+| PipeWire graph cycle | 21.3 ms at quantum 1024, **2.7 ms at quantum 128** |
+| Effects chain (e.g. EasyEffects) | +1 cycle |
+| USB audio output | ~10-20 ms |
+| Wireless headset (if any) | ~20-30 ms |
+| **Total** | **~160-300 ms** with quantum 128 |
+
+The WirePlumber rule in this repo sets `node.force-quantum = 128` on the console's stream
+node, so the low quantum only applies while the Switch is streaming. It ran without
+xruns through EasyEffects into a USB headset. If you hear crackling, try 256 or 512.
