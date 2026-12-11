@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Nintendo Switch 2 -> Linux PC Bluetooth audio (A2DP sink).
+#
+#   switch-audio        connect to the paired Switch 2 (wakes it from sleep if needed)
+#   switch-audio N      open a pairing window for N seconds
+set -u
+
+rfkill unblock bluetooth
+bluetoothctl power on >/dev/null
+
+status() {
+  echo "--- connected";  bluetoothctl devices Connected
+  echo "--- pipewire";   wpctl status | grep -i -E 'bluez|switch' || echo "no bluez node"
+}
+
+if [ $# -eq 0 ]; then
+  MAC=$(bluetoothctl devices | awk '/Nintendo Switch/{print $2; exit}')
+  [ -n "$MAC" ] || { echo "No Switch paired. Run: sudo switch-bond"; exit 1; }
+
+  # The first attempt often fails in ~1 s (br-connection-unknown, the console drops
+  # the link); a quick retry succeeds.
+  conn() { timeout 15 bluetoothctl connect "$MAC" | grep -q 'Connection successful'; }
+  printf 'Connecting to Switch'
+  for i in $(seq 15); do
+    conn && { echo " ok"; status; exit 0; }
+    # Asleep? Wake it with a Joy-Con 2 wake advertisement (passwordless sudo rule).
+    [ "$i" = 2 ] && { printf ' waking'; sudo -n switch-wake >/dev/null 2>&1 && sleep 6; }
+    printf '.'; sleep 1
+  done
+  echo; echo "Failed. Is the Switch on with Bluetooth enabled? Or pair again: sudo switch-bond"
+  exit 1
+fi
+
+T=$1
+[[ $T =~ ^[0-9]+$ ]] || { echo "usage: switch-audio [seconds]"; exit 1; }
+bluetoothctl show | grep -E 'Class|Powered'
+
+# NoInputNoOutput agent = Just Works pairing (the Switch cannot enter a PIN).
+# `yes |` auto-accepts both the pairing and the A2DP service authorization prompt.
+yes | bt-agent -c NoInputNoOutput &
+AGENT=$!
+sleep 1
+
+bluetoothctl discoverable-timeout "$T" >/dev/null
+bluetoothctl pairable on >/dev/null
+bluetoothctl discoverable on
+
+end=$((SECONDS + T))
+while [ $SECONDS -lt $end ]; do
+  bluetoothctl devices Paired | while read -r _ mac _; do
+    bluetoothctl info "$mac" | grep -q 'Trusted: no' && bluetoothctl trust "$mac" >/dev/null
+  done
+  sleep 1
+done
+bluetoothctl discoverable off >/dev/null
+kill $AGENT 2>/dev/null
+
+status

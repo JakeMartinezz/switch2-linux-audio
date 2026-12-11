@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Change the Nintendo Switch 2 system volume from the PC.
+#
+#   switch-vol +5 | -5    step in percent
+#
+# Writes the BlueZ MediaTransport1.Volume property (AVRCP absolute volume, 0-127).
+# BlueZ notifies the console, and PipeWire applies the same volume locally.
+# Requires AVRCP enabled and the console's AVRCP record stored (switch-bond does it).
+set -eu
+step=${1:?usage: switch-vol +5|-5}
+[[ $step =~ ^[+-]?[0-9]+$ ]] || { echo "usage: switch-vol +5|-5"; exit 1; }
+
+mac=$(bluetoothctl devices Connected | awk '/Nintendo Switch/{print $2; exit}')
+[ -n "$mac" ] || exit 0   # not connected: nothing to do
+t=$(busctl tree org.bluez --list | grep -E "/dev_${mac//:/_}/.*fd[0-9]+$" | head -1)
+[ -n "$t" ] || exit 0     # connected, but no audio transport yet
+
+cur=$(busctl get-property org.bluez "$t" org.bluez.MediaTransport1 Volume | awk '{print $2}')
+new=$(( cur + step * 127 / 100 ))
+(( new < 0 )) && new=0
+(( new > 127 )) && new=127
+busctl set-property org.bluez "$t" org.bluez.MediaTransport1 Volume q "$new"

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Wake a sleeping Nintendo Switch 2 from a Linux PC.
+#
+# Replays the BLE wake advertisement of a paired Joy-Con 2. The advertisement is sent
+# from a separate extended-advertising set whose *random* address equals the Joy-Con
+# address, so the adapter's public address (and the audio pairing) stay untouched.
+#
+#   sudo switch-wake [seconds]    advertise for 1-9 s (default 2)
+#
+# Reads SWITCH_LE_ADDR, JOYCON_ADDR and JOYCON_PID from /etc/switch2-bt.conf
+# (generate them with tools/capture-wake.sh).
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+
+CONF=${SWITCH2_CONF:-/etc/switch2-bt.conf}   # sudo resets the environment
+SECS=${1:-2}
+# May run through a passwordless sudo rule: accept only a small integer.
+[[ $SECS =~ ^[1-9]$ ]] || { echo "usage: switch-wake [1-9 seconds]"; exit 1; }
+
+# Parse the config without sourcing it (this runs as root).
+get() { sed -n "s/^$1=\([0-9A-Fa-f:]*\)\s*$/\1/p" "$CONF" | tail -1; }
+SWITCH=$(get SWITCH_LE_ADDR); JOYCON=$(get JOYCON_ADDR); PID=$(get JOYCON_PID)
+addr='^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
+[[ $SWITCH =~ $addr && $JOYCON =~ $addr && $PID =~ ^[0-9A-Fa-f]{4}$ ]] \
+  || { echo "invalid or missing $CONF (see config/generic/switch2-bt.conf.example)"; exit 1; }
+
+SET=0B   # advertising set handle; bluetoothd allocates from the low end
+rev() { tr ':' '\n' <<<"$1" | tac | tr '\n' ' '; }   # AA:BB:..:FF -> FF .. BB AA
+PID_LE="${PID:2:2} ${PID:0:2}"
+DATA="02 01 06 1b ff 53 05 01 00 03 7e 05 $PID_LE 00 01 81 $(rev "$SWITCH")0f 00 00 00 00 00 00 00"
+DUR=$(printf '%02x %02x' $((SECS * 100 & 255)) $((SECS * 100 >> 8)))   # units of 10 ms
+
+hci() { hcitool -i hci0 cmd "$@" >/dev/null; }
+
+# LE Set Extended Advertising Parameters: legacy non-connectable PDU (0x0010),
+# 20 ms interval, channels 37-39, own address type = random.
+hci 0x08 0x0036 $SET 10 00 20 00 00 20 00 00 07 01 00 00 00 00 00 00 00 00 7f 01 00 01 00 00
+# LE Set Advertising Set Random Address = Joy-Con address
+hci 0x08 0x0035 $SET $(rev "$JOYCON")
+# LE Set Extended Advertising Data (complete, 31 bytes)
+hci 0x08 0x0037 $SET 03 01 1f $DATA
+# LE Set Extended Advertising Enable, duration = SECS
+hci 0x08 0x0039 01 01 $SET $DUR 00
+echo "Sending wake advertisement for ${SECS}s..."
+sleep "$SECS"
+hci 0x08 0x003c $SET || true   # LE Remove Advertising Set

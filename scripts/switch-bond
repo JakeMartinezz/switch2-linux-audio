@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Pair a Nintendo Switch 2 and make the pairing permanent.
+#
+# The Switch 2 pairs with "No Bonding", so BlueZ never stores the link key and the
+# console cannot reconnect. This script captures the key with btmon during pairing
+# and writes it to BlueZ storage. It also stores the console's AVRCP record, which
+# BlueZ cannot discover on its own (see docs/03-avrcp-volume.md).
+#
+#   sudo switch-bond              pair now (opens a 180 s pairing window)
+#   sudo switch-bond file.snoop   recover the key from an existing btmon capture
+#
+# Re-run after every fresh pairing: a new pairing means a new key.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+HERE=$(dirname "$(readlink -f "$0")")
+U=${SUDO_USER:?run with sudo from your normal user}
+ADP=$(bluetoothctl list | awk '/\[default\]/{print $2}')
+
+# Key events from a snoop file. `|| true`: grep exiting early must not trip pipefail.
+events()   { btmon -r "$1" 2>/dev/null | grep -A5 'MGMT Event: New Link Key' || true; }
+last_mac() { awk '/BR\/EDR Address:/{m=$3} END{print m}'; }
+last_key() { awk '/Link key\[16\]:/{getline; k=""; for(i=1;i<=16;i++) k=k toupper($i)} END{print k}'; }
+
+if [ $# -ge 1 ]; then
+  ev=$(events "$1"); mac=$(last_mac <<<"$ev"); key=$(last_key <<<"$ev")
+else
+  SNOOP=$(mktemp --suffix=.snoop)
+  btmon -w "$SNOOP" >/dev/null 2>&1 &
+  MON=$!
+  trap 'kill $MON 2>/dev/null; rm -f "$SNOOP"' EXIT
+  sleep 1
+
+  # Pairing window (agent + discoverable) as the normal user.
+  SA=$(command -v switch-audio || echo "$HERE/switch-audio")
+  sudo -u "$U" XDG_RUNTIME_DIR=/run/user/$(id -u "$U") bash "$SA" 180 >/dev/null 2>&1 &
+  PAIR=$!
+  echo "Pair now on the Switch: System Settings > Bluetooth Audio > Pair Device > $(bluetoothctl show | awk '/Alias/{print $2}') (180 s)"
+
+  key=""; mac=""
+  for _ in $(seq 180); do
+    sleep 1
+    # Wait for a key AND a live connection: failed attempts also emit keys.
+    ev=$(events "$SNOOP"); [ -n "$ev" ] || continue
+    mac=$(last_mac <<<"$ev")
+    bluetoothctl info "$mac" 2>/dev/null | grep -q 'Connected: yes' || continue
+    sleep 5   # let A2DP settle; a retry would emit a newer key
+    bluetoothctl info "$mac" | grep -q 'Connected: yes' || continue
+    ev=$(events "$SNOOP"); mac=$(last_mac <<<"$ev")
+    key=$(last_key <<<"$ev")   # the last key wins: it is the one the console kept
+    [ ${#key} = 32 ] && break
+  done
+  kill $PAIR 2>/dev/null || true; pkill -x bt-agent || true
+fi
+[ ${#key} = 32 ] || { echo "No link key captured (did it pair and connect?)"; exit 1; }
+echo "Link key captured for $mac ($(grep -c 'New Link Key' <<<"$ev") attempt(s))"
+
+D=/var/lib/bluetooth/$ADP/$mac
+mkdir -p "$D"
+f=$D/info
+touch "$f"
+# Drop any old [LinkKey] section, then append the captured one.
+awk '/^\[LinkKey\]/{skip=1;next} /^\[/{skip=0} !skip' "$f" > "$f.tmp"
+grep -q '^\[General\]' "$f.tmp" || printf '[General]\nName=Nintendo Switch 2\n' >> "$f.tmp"
+grep -q '^Trusted=' "$f.tmp" || sed -i 's/^\[General\]$/[General]\nTrusted=true/' "$f.tmp"
+printf '\n[LinkKey]\nKey=%s\nType=7\nPINLength=0\n' "$key" >> "$f.tmp"
+
+# The console hides its AVRCP records from the public SDP browse group, so BlueZ
+# never stores them and rejects absolute volume. Declare the services and inject the
+# AVRCP Controller record (AVRCP 1.6, Category 2), rebuilt from the console's own
+# SDP response.
+svc=""; for u in 110a 110c 110d 110e 1200; do svc+="0000$u-0000-1000-8000-00805f9b34fb;"; done
+sed -i '/^Services=/d' "$f.tmp"; sed -i "/^\[General\]/a Services=$svc" "$f.tmp"
+mv "$f.tmp" "$f"; chmod 600 "$f"
+echo "--- $f"; sed 's/^Key=.*/Key=<hidden>/' "$f"
+
+AVRCP_CT_RECORD=3533090001350619110E19110F0900043510350619010009001735061900170901040900093508350619110E090106090311090002
+C=/var/lib/bluetooth/$ADP/cache/$mac
+mkdir -p "$(dirname "$C")"
+grep -q '^\[ServiceRecords\]' "$C" 2>/dev/null || printf '[ServiceRecords]\n' >> "$C"
+sed -i '/^0xFFFFFFFE=/d' "$C"
+sed -i "/^\[ServiceRecords\]/a 0xFFFFFFFE=$AVRCP_CT_RECORD" "$C"
+
+systemctl restart bluetooth
+sleep 2
+bluetoothctl info "$mac" | grep -E 'Paired|Bonded|Trusted'
+echo "Done. Disconnect and reconnect on the Switch to test."
