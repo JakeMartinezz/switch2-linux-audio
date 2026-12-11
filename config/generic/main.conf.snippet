@@ -1,0 +1,6 @@
+# Add to /etc/bluetooth/main.conf, then: sudo systemctl restart bluetooth
+
+[General]
+# The Switch 2 only lists audio devices in its Bluetooth Audio menu.
+# Major class Audio/Video (0x04), minor class headset (0x04).
+Class = 0x000404

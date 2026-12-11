@@ -1,0 +1,4 @@
+# Optional: let switch-audio wake the console without a password prompt.
+# Install with: sudo visudo -f /etc/sudoers.d/switch-wake
+# Replace "alice" with your user and the path with where switch-wake is installed.
+alice ALL=(root) NOPASSWD: /usr/local/bin/switch-wake

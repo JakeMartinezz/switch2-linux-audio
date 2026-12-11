@@ -1,0 +1,11 @@
+# /etc/switch2-bt.conf
+# Values for switch-wake. Generate them with: sudo tools/capture-wake.sh
+#
+# SWITCH_LE_ADDR  Bluetooth LE address of the console, as embedded in the Joy-Con wake
+#                 advertisement (usually the BR/EDR address with the last byte + 1).
+# JOYCON_ADDR     Address of a Joy-Con 2 that is paired with the console.
+# JOYCON_PID      USB product id of that controller (2066 = Joy-Con 2 L, 2067 = Joy-Con 2 R).
+
+SWITCH_LE_ADDR=AA:BB:CC:DD:EE:FF
+JOYCON_ADDR=11:22:33:44:55:66
+JOYCON_PID=2066
